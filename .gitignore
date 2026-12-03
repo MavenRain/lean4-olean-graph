@@ -1,0 +1,6 @@
+/olean-graph
+/test_olean_graph
+*.o
+*.ir
+*.ir.sig
+.DS_Store

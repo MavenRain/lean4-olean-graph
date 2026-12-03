@@ -1,0 +1,34 @@
+name: TinyCC CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tinycc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install TinyCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tcc
+          tcc -v
+
+      - name: Build multi-file binary with TinyCC
+        run: make
+
+      - name: Build unity binary with TinyCC
+        run: tcc -Wall -Werror -o olean-graph-unity olean-graph.c
+
+      - name: Run TinyCC unit and integration tests
+        run: make test
+
+      - name: Verify CLI output on Lean 4 fixtures
+        run: |
+          ./olean-graph --pretty --stats-only -r -L tests/fixtures -m GraphFixture.Main -m GraphFixture.Legacy
+          ./olean-graph-unity -r -L tests/fixtures -m GraphFixture.Main -m GraphFixture.Legacy > /tmp/ci_graph.json
+          python3 -m json.tool /tmp/ci_graph.json > /dev/null
