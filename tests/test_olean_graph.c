@@ -1206,6 +1206,109 @@ static void test_cli_end_to_end(void) {
     remove("/tmp/og_test2.json");
 }
 
+static void test_symbols_tsv_projection(void) {
+    Graph g;
+    OleanWalker w;
+    TsvOptions topts;
+    char err[256];
+    FILE *fp_all;
+    FILE *fp_int;
+    long sz_all;
+    long sz_int;
+    char *buf_all;
+    char *buf_int;
+    char *cli1;
+    char *cli2;
+    size_t len1 = 0;
+    size_t len2 = 0;
+    const char *p;
+    size_t m_lines = 0;
+    size_t s_lines = 0;
+
+    graph_init(&g);
+    walker_init(&w, &g, OLEAN_LEVEL_PRIVATE);
+    CHECK(olean_walk_file(&w, "tests/fixtures/GraphFixture/Base.olean", "GraphFixture.Base", NULL));
+    CHECK(olean_walk_file(&w, "tests/fixtures/GraphFixture/Main.olean", "GraphFixture.Main", NULL));
+    CHECK(olean_walk_file(&w, "tests/fixtures/GraphFixture/Legacy.olean", "GraphFixture.Legacy", NULL));
+    graph_finalize(&g);
+
+    /* Full refs mode */
+    fp_all = tmpfile();
+    CHECK(fp_all != NULL);
+    topts.internal_refs_only = false;
+    CHECK(graph_write_symbols_tsv(&g, fp_all, &topts, err, sizeof(err)));
+    fseek(fp_all, 0, SEEK_END);
+    sz_all = ftell(fp_all);
+    CHECK(sz_all > 0);
+    fseek(fp_all, 0, SEEK_SET);
+    buf_all = (char *)xmalloc((size_t)sz_all + 1u);
+    CHECK(fread(buf_all, 1, (size_t)sz_all, fp_all) == (size_t)sz_all);
+    buf_all[sz_all] = '\0';
+    fclose(fp_all);
+
+    /* Validate every TSV line has exact expected column count (M: 2 cols, S: 6 cols) */
+    p = buf_all;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        const char *q;
+        size_t tabs = 0;
+        CHECK(nl != NULL);
+        for (q = p; q < nl; q++) {
+            if (*q == '\t') tabs++;
+        }
+        if (p[0] == 'M' && p[1] == '\t') {
+            CHECK(tabs == 1);
+            m_lines++;
+        } else if (p[0] == 'S' && p[1] == '\t') {
+            CHECK(tabs == 5);
+            s_lines++;
+        } else {
+            CHECK(0);
+        }
+        p = nl + 1;
+    }
+    CHECK(m_lines == g.module_count);
+    CHECK(s_lines == g.symbol_count);
+    CHECK(strstr(buf_all, "M\tGraphFixture.Base\n") != NULL);
+    CHECK(strstr(buf_all, "M\tGraphFixture.Main\n") != NULL);
+    CHECK(strstr(buf_all, "\texported\t") != NULL);
+    CHECK(strstr(buf_all, "\tprivate\t") != NULL);
+
+    /* Internal refs only mode must be strictly smaller (drops Nat/Init external refs) */
+    fp_int = tmpfile();
+    CHECK(fp_int != NULL);
+    topts.internal_refs_only = true;
+    CHECK(graph_write_symbols_tsv(&g, fp_int, &topts, err, sizeof(err)));
+    fseek(fp_int, 0, SEEK_END);
+    sz_int = ftell(fp_int);
+    CHECK(sz_int > 0);
+    CHECK(sz_int < sz_all);
+    fseek(fp_int, 0, SEEK_SET);
+    buf_int = (char *)xmalloc((size_t)sz_int + 1u);
+    CHECK(fread(buf_int, 1, (size_t)sz_int, fp_int) == (size_t)sz_int);
+    buf_int[sz_int] = '\0';
+    fclose(fp_int);
+
+    /* CLI determinism across different traversal orders */
+    CHECK(system("tcc -run olean-graph.c --symbols-tsv --internal-refs-only -r -L tests/fixtures -m GraphFixture.Main -m GraphFixture.Legacy -o /tmp/og_tsv1.tsv") == 0);
+    CHECK(system("tcc -run olean-graph.c --symbols-tsv --internal-refs-only --root tests/fixtures tests/fixtures/GraphFixture -o /tmp/og_tsv2.tsv") == 0);
+    cli1 = read_file_all("/tmp/og_tsv1.tsv", &len1);
+    cli2 = read_file_all("/tmp/og_tsv2.tsv", &len2);
+    CHECK(len1 == len2);
+    CHECK(memcmp(cli1, cli2, len1) == 0);
+    CHECK(len1 == (size_t)sz_int);
+    CHECK(memcmp(cli1, buf_int, len1) == 0);
+
+    free(buf_all);
+    free(buf_int);
+    free(cli1);
+    free(cli2);
+    remove("/tmp/og_tsv1.tsv");
+    remove("/tmp/og_tsv2.tsv");
+    walker_free(&w);
+    graph_free(&g);
+}
+
 int main(void) {
     printf("Running lean4-olean-graph TinyCC test suite...\n");
     RUN_TEST(test_intern_and_maps);
@@ -1217,6 +1320,7 @@ int main(void) {
     RUN_TEST(test_exported_level_vs_private_level);
     RUN_TEST(test_json_validity_and_determinism);
     RUN_TEST(test_cli_end_to_end);
+    RUN_TEST(test_symbols_tsv_projection);
     printf("All %d/%d tests passed.\n", g_tests_passed, g_tests_run);
     return 0;
 }

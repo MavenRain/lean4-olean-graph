@@ -241,19 +241,21 @@ static void cli_print_usage(FILE *fp) {
             "  olean-graph [OPTIONS] -L <dir> -m <ModuleName>...\n"
             "\n"
             "Options:\n"
-            "  -o, --output <path>     Write JSON output to file (default: stdout)\n"
-            "  -L, --lib <dir>         Add Lean library search path (repeatable; also reads LEAN_PATH)\n"
-            "  -r, --follow-imports    Recursively follow transitive imports via -L / LEAN_PATH\n"
-            "      --strict-imports    Fail if an imported module cannot be found under -r\n"
-            "  -m, --module <name>     Resolve module via -L / LEAN_PATH, or name a single .olean input\n"
-            "      --root <dir>        Root directory used to derive module names from file paths\n"
-            "      --level <tier>      Module-system tier: private (default), server, or exported\n"
-            "      --pretty            Pretty-print JSON with 2-space indentation\n"
-            "      --compact           Emit compact single-line JSON (default)\n"
-            "      --no-extra-consts   Omit extra_const_names arrays from module records\n"
-            "      --stats-only        Emit only header fields and graph summary counts\n"
-            "  -V, --version           Print version and exit\n"
-            "  -h, --help              Print this help and exit\n",
+            "  -o, --output <path>       Write output to file (default: stdout)\n"
+            "  -L, --lib <dir>           Add Lean library search path (repeatable; also reads LEAN_PATH)\n"
+            "  -r, --follow-imports      Recursively follow transitive imports via -L / LEAN_PATH\n"
+            "      --strict-imports      Fail if an imported module cannot be found under -r\n"
+            "  -m, --module <name>       Resolve module via -L / LEAN_PATH, or name a single .olean input\n"
+            "      --root <dir>          Root directory used to derive module names from file paths\n"
+            "      --level <tier>        Module-system tier: private (default), server, or exported\n"
+            "      --pretty              Pretty-print JSON with 2-space indentation\n"
+            "      --compact             Emit compact single-line JSON (default)\n"
+            "      --no-extra-consts     Omit extra_const_names arrays from module records\n"
+            "      --stats-only          Emit only header fields and graph summary counts\n"
+            "      --symbols-tsv         Emit compact deterministic TSV (M and S rows) instead of JSON\n"
+            "      --internal-refs-only  With --symbols-tsv, emit only refs defined in the walked closure\n"
+            "  -V, --version             Print version and exit\n"
+            "  -h, --help                Print this help and exit\n",
             OLEAN_GRAPH_VERSION);
 }
 
@@ -297,6 +299,8 @@ int main(int argc, char **argv) {
     char *explicit_root = NULL;
     OleanLevel level = OLEAN_LEVEL_PRIVATE;
     JsonOptions jopts;
+    TsvOptions topts;
+    bool symbols_tsv = false;
     bool follow_imports = false;
     bool strict_imports = false;
     StrVec inputs;
@@ -319,6 +323,8 @@ int main(int argc, char **argv) {
     jopts.pretty = false;
     jopts.include_extra_consts = true;
     jopts.stats_only = false;
+    memset(&topts, 0, sizeof(topts));
+    topts.internal_refs_only = false;
 
     memset(&inputs, 0, sizeof(inputs));
     memset(&lib_dirs, 0, sizeof(lib_dirs));
@@ -395,6 +401,10 @@ int main(int argc, char **argv) {
             jopts.include_extra_consts = false;
         } else if (strcmp(arg, "--stats-only") == 0) {
             jopts.stats_only = true;
+        } else if (strcmp(arg, "--symbols-tsv") == 0) {
+            symbols_tsv = true;
+        } else if (strcmp(arg, "--internal-refs-only") == 0) {
+            topts.internal_refs_only = true;
         } else if (strcmp(arg, "--") == 0) {
             for (i = i + 1; i < argc; i++) {
                 cli_sv_push(&inputs, argv[i]);
@@ -536,7 +546,12 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (!graph_write_json(&graph, out_fp, &jopts, err, sizeof(err))) {
+    if (symbols_tsv) {
+        if (!graph_write_symbols_tsv(&graph, out_fp, &topts, err, sizeof(err))) {
+            fprintf(stderr, "olean-graph: %s\n", err);
+            exit_code = 1;
+        }
+    } else if (!graph_write_json(&graph, out_fp, &jopts, err, sizeof(err))) {
         fprintf(stderr, "olean-graph: %s\n", err);
         exit_code = 1;
     }

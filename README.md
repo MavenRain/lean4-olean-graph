@@ -50,19 +50,21 @@ Usage:
   olean-graph [OPTIONS] -L <dir> -m <ModuleName>...
 
 Options:
-  -o, --output <path>     Write JSON output to file (default: stdout)
-  -L, --lib <dir>         Add Lean library search path (repeatable; also reads LEAN_PATH)
-  -r, --follow-imports    Recursively follow transitive imports via -L / LEAN_PATH
-      --strict-imports    Fail if an imported module cannot be found under -r
-  -m, --module <name>     Resolve module via -L / LEAN_PATH, or name a single .olean input
-      --root <dir>        Root directory used to derive module names from file paths
-      --level <tier>      Module-system tier: private (default), server, or exported
-      --pretty            Pretty-print JSON with 2-space indentation
-      --compact           Emit compact single-line JSON (default)
-      --no-extra-consts   Omit extra_const_names arrays from module records
-      --stats-only        Emit only header fields and graph summary counts
-  -V, --version           Print version and exit
-  -h, --help              Print this help and exit
+  -o, --output <path>       Write output to file (default: stdout)
+  -L, --lib <dir>           Add Lean library search path (repeatable; also reads LEAN_PATH)
+  -r, --follow-imports      Recursively follow transitive imports via -L / LEAN_PATH
+      --strict-imports      Fail if an imported module cannot be found under -r
+  -m, --module <name>       Resolve module via -L / LEAN_PATH, or name a single .olean input
+      --root <dir>          Root directory used to derive module names from file paths
+      --level <tier>        Module-system tier: private (default), server, or exported
+      --pretty              Pretty-print JSON with 2-space indentation
+      --compact             Emit compact single-line JSON (default)
+      --no-extra-consts     Omit extra_const_names arrays from module records
+      --stats-only          Emit only header fields and graph summary counts
+      --symbols-tsv         Emit compact deterministic TSV (M and S rows) instead of JSON
+      --internal-refs-only  With --symbols-tsv, emit only refs defined in the walked closure
+  -V, --version             Print version and exit
+  -h, --help                Print this help and exit
 ```
 
 ### Examples
@@ -90,6 +92,16 @@ Inspect only the exported public API tier of a module-system file:
 ```sh
 ./olean-graph --level exported --pretty tests/fixtures/GraphFixture/Base.olean
 ```
+
+Emit the compact closure TSV projection (modules + symbols + in-closure dependency refs):
+
+```sh
+./olean-graph --symbols-tsv --internal-refs-only -r -L .lake/build/lib/lean -m MyProject.Main -o closure.tsv
+```
+
+Each line is either:
+- `M<TAB><module_name>` (sorted walked modules)
+- `S<TAB><module_name><TAB><visibility><TAB><kind><TAB><symbol_name><TAB><comma_separated_refs>` (sorted symbols with deduplicated outgoing dependency refs)
 
 ## JSON Schema
 

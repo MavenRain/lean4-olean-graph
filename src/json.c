@@ -676,3 +676,85 @@ bool graph_write_json(const Graph *g, FILE *out, const JsonOptions *opts,
     }
     return true;
 }
+
+static void jw_put_tsv_text(JsonWriter *jw, const char *s, size_t len, bool escape_comma) {
+    size_t i = 0;
+    size_t run_start = 0;
+    while (i < len) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20u || (escape_comma && c == ',')) {
+            if (i > run_start) {
+                jw_put_mem(jw, s + run_start, i - run_start);
+            }
+            jw_put_byte(jw, ' ');
+            run_start = i + 1u;
+        }
+        i++;
+    }
+    if (len > run_start) {
+        jw_put_mem(jw, s + run_start, len - run_start);
+    }
+}
+
+static inline void jw_put_tsv_sym(JsonWriter *jw, const Graph *g, uint32_t sym_id, bool escape_comma) {
+    jw_put_tsv_text(jw, g->intern.strings[sym_id], g->intern.lens[sym_id], escape_comma);
+}
+
+bool graph_write_symbols_tsv(const Graph *g, FILE *out, const TsvOptions *opts,
+                             char *err, size_t err_cap) {
+    JsonWriter jw;
+    bool internal_only = opts ? opts->internal_refs_only : false;
+    uint32_t i;
+    uint32_t j;
+
+    memset(&jw, 0, sizeof(jw));
+    jw.fp = out;
+
+    for (i = 0; i < g->module_count; i++) {
+        const ModuleRecord *m = &g->modules[i];
+        jw_put_mem(&jw, "M\t", 2);
+        jw_put_tsv_sym(&jw, g, m->name_sym, false);
+        jw_put_byte(&jw, '\n');
+    }
+
+    for (i = 0; i < g->symbol_count; i++) {
+        const SymbolRecord *s = &g->symbols[i];
+        bool first_ref = true;
+        jw_put_mem(&jw, "S\t", 2);
+        jw_put_tsv_sym(&jw, g, s->module_sym, false);
+        jw_put_byte(&jw, '\t');
+        jw_put_raw(&jw, visibility_str(s->visibility));
+        jw_put_byte(&jw, '\t');
+        jw_put_raw(&jw, const_kind_str(s->kind));
+        jw_put_byte(&jw, '\t');
+        jw_put_tsv_sym(&jw, g, s->name_sym, false);
+        jw_put_byte(&jw, '\t');
+        for (j = 0; j < s->edge_count; j++) {
+            uint32_t target = s->edges[j].target_sym;
+            if (j > 0 && target == s->edges[j - 1u].target_sym) {
+                continue;
+            }
+            if (internal_only) {
+                if (target >= g->sym_state_cap || (g->sym_state[target] & 1u) == 0u) {
+                    continue;
+                }
+            }
+            if (!first_ref) {
+                jw_put_byte(&jw, ',');
+            }
+            jw_put_tsv_sym(&jw, g, target, true);
+            first_ref = false;
+        }
+        jw_put_byte(&jw, '\n');
+    }
+
+    jw_flush(&jw);
+
+    if (jw.failed || ferror(out)) {
+        if (err && err_cap > 0) {
+            snprintf(err, err_cap, "I/O error writing TSV output: %s", strerror(errno));
+        }
+        return false;
+    }
+    return true;
+}
